@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: OceanTessellation
+  m_Shader: {fileID: 4800000, guid: c320e68da9a29ab4c829068e8fab1040, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _DisplacementTex:
+        m_Texture: {fileID: 2800000, guid: 0dc986b7907e557499fc884afc238a71, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Alpha: 0.447
+    - _BrightnessMax: 1.18
+    - _BrightnessMin: 0.72
+    - _DepthFadeDistance: 1.5
+    - _DepthFadeMinAlpha: 0.15
+    - _FoamEnd: 0.693
+    - _FoamIntensity: 0.285
+    - _FoamStart: 0.456
+    - _FresnelIntensity: 0.51
+    - _FresnelPower: 4
+    - _NormalSampleDistance: 0.546
+    - _Smoothness: 53.9
+    - _SpecularIntensity: 0.414
+    - _ShoreFoamDistance: 2.5
+    - _ShoreFoamIntensity: 1
+    - _TessellationFar: 3
+    - _TessellationFarDistance: 50
+    - _TessellationNear: 32
+    - _TessellationNearDistance: 25
+    - _WaveHeight: 7
+    - _WaveScale: 0.01
+    - _WaveSpeed: 0.01
+    - _WireThickness: 0.0626
+    - _WireframeEnabled: 0
+    m_Colors:
+    - _FoamColor: {r: 0.72, g: 0.95, b: 1, a: 1}
+    - _ShoreFoamColor: {r: 0.85, g: 0.97, b: 1, a: 1}
+    - _WaterColor: {r: 0.02, g: 0.28, b: 0.52, a: 1}
+    - _WireColor: {r: 0.46830302, g: 0.74396396, b: 0.759, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

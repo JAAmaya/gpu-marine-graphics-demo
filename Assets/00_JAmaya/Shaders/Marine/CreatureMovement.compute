@@ -1,0 +1,241 @@
+#pragma kernel UpdateSeagulls
+#pragma kernel UpdateFish
+
+struct CreatureState
+{
+    float3 position;
+    float3 velocity;
+    float scale;
+    float phase;
+    float variation;
+};
+
+StructuredBuffer<CreatureState> _CreatureRead;
+RWStructuredBuffer<CreatureState> _CreatureWrite;
+
+Texture2D<float4> _DisplacementTex;
+SamplerState sampler_DisplacementTex;
+
+int _Count;
+float _DeltaTime;
+float _TimeValue;
+float4 _AreaCenter;
+float4 _AreaSize;
+float4 _HeightRange;
+float4 _DisplacementTex_ST;
+float _MoveSpeed;
+float _TurnSpeed;
+float _VerticalAmplitude;
+float _VerticalSpeed;
+float _WaveSpeed;
+float _WaveScale;
+float _WaveHeight;
+float _PerceptionRadius;
+float _SeparationRadius;
+float _SeparationWeight;
+float _AlignmentWeight;
+float _CohesionWeight;
+float _BoundsWeight;
+float _WanderWeight;
+float _MinSpeed;
+float _MaxSpeed;
+float _MaxSteerForce;
+
+float2 Rotate2D(float2 value, float angle)
+{
+    float s;
+    float c;
+    sincos(angle, s, c);
+    return float2(value.x * c - value.y * s, value.x * s + value.y * c);
+}
+
+float WrapAxis(float value, float center, float halfExtent)
+{
+    float minValue = center - halfExtent;
+    float maxValue = center + halfExtent;
+    if (value > maxValue)
+        return minValue;
+    if (value < minValue)
+        return maxValue;
+    return value;
+}
+
+float SampleOceanWave(float2 worldXZ)
+{
+    float2 waveCoord = worldXZ * _DisplacementTex_ST.xy + _DisplacementTex_ST.zw;
+    float2 uvA = waveCoord * _WaveScale + float2(_TimeValue * _WaveSpeed, _TimeValue * _WaveSpeed * 0.37);
+    float2 uvB = waveCoord * (_WaveScale * 1.83) + float2(-_TimeValue * _WaveSpeed * 0.43, _TimeValue * _WaveSpeed * 0.71);
+    float a = _DisplacementTex.SampleLevel(sampler_DisplacementTex, uvA, 0).r;
+    float b = _DisplacementTex.SampleLevel(sampler_DisplacementTex, uvB, 0).r;
+    float sine = sin((waveCoord.x + waveCoord.y) * 0.12 + _TimeValue * 1.5) * 0.5 + 0.5;
+    return saturate(a * 0.55 + b * 0.35 + sine * 0.10);
+}
+
+float OceanSurfaceY(float2 worldXZ)
+{
+    return _AreaCenter.y + (SampleOceanWave(worldXZ) - 0.5) * _WaveHeight;
+}
+
+float3 SafeNormalize(float3 value, float3 fallback)
+{
+    float lengthSquared = dot(value, value);
+    if (lengthSquared < 0.000001)
+        return fallback;
+
+    return value * rsqrt(lengthSquared);
+}
+
+float3 LimitVector(float3 value, float maxLength)
+{
+    float lengthSquared = dot(value, value);
+    float maxLengthSquared = maxLength * maxLength;
+    if (lengthSquared > maxLengthSquared && lengthSquared > 0.000001)
+        return value * (maxLength * rsqrt(lengthSquared));
+
+    return value;
+}
+
+float3 SteerTowards(float3 desiredVelocity, float3 currentVelocity)
+{
+    return LimitVector(desiredVelocity - currentVelocity, _MaxSteerForce);
+}
+
+float3 BoundsSteer(float3 position, float3 velocity)
+{
+    float halfX = _AreaSize.x * 0.5;
+    float halfZ = _AreaSize.y * 0.5;
+    float minX = _AreaCenter.x - halfX;
+    float maxX = _AreaCenter.x + halfX;
+    float minZ = _AreaCenter.z - halfZ;
+    float maxZ = _AreaCenter.z + halfZ;
+    float minY = _AreaCenter.y + _HeightRange.x;
+    float maxY = _AreaCenter.y + _HeightRange.y;
+    float marginX = max(2.0, halfX * 0.22);
+    float marginZ = max(2.0, halfZ * 0.22);
+    float marginY = max(1.0, (_HeightRange.y - _HeightRange.x) * 0.28);
+    float3 desired = 0.0;
+
+    if (position.x < minX + marginX)
+        desired.x += 1.0;
+    else if (position.x > maxX - marginX)
+        desired.x -= 1.0;
+
+    if (position.z < minZ + marginZ)
+        desired.z += 1.0;
+    else if (position.z > maxZ - marginZ)
+        desired.z -= 1.0;
+
+    if (position.y < minY + marginY)
+        desired.y += 0.65;
+    else if (position.y > maxY - marginY)
+        desired.y -= 0.65;
+
+    if (dot(desired, desired) < 0.000001)
+        return 0.0;
+
+    desired = SafeNormalize(desired, SafeNormalize(velocity, float3(1.0, 0.0, 0.0))) * _MaxSpeed;
+    return SteerTowards(desired, velocity);
+}
+
+[numthreads(64, 1, 1)]
+void UpdateSeagulls(uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)_Count)
+        return;
+
+    CreatureState creature = _CreatureRead[index];
+    float3 velocity = creature.velocity;
+    float currentSpeed = length(velocity);
+    if (currentSpeed < 0.0001)
+        velocity = float3(1.0, 0.0, 0.0) * max(_MoveSpeed, _MinSpeed);
+
+    float preferredSpeed = clamp(_MoveSpeed * (0.75 + creature.variation * 0.5), _MinSpeed, _MaxSpeed);
+
+    float perceptionRadiusSquared = _PerceptionRadius * _PerceptionRadius;
+    float separationRadiusSquared = _SeparationRadius * _SeparationRadius;
+    float3 alignment = 0.0;
+    float3 cohesion = 0.0;
+    float3 separation = 0.0;
+    int neighborCount = 0;
+
+    for (uint otherIndex = 0; otherIndex < (uint)_Count; otherIndex++)
+    {
+        if (otherIndex == index)
+            continue;
+
+        CreatureState other = _CreatureRead[otherIndex];
+        float3 offset = other.position - creature.position;
+        float distanceSquared = dot(offset, offset);
+        if (distanceSquared > perceptionRadiusSquared || distanceSquared < 0.000001)
+            continue;
+
+        alignment += other.velocity;
+        cohesion += other.position;
+        neighborCount++;
+
+        if (distanceSquared < separationRadiusSquared)
+            separation -= offset / max(distanceSquared, 0.0001);
+    }
+
+    float3 acceleration = 0.0;
+    if (neighborCount > 0)
+    {
+        float invNeighborCount = 1.0 / neighborCount;
+        float3 forward = SafeNormalize(velocity, float3(1.0, 0.0, 0.0));
+        float3 desiredAlignment = SafeNormalize(alignment * invNeighborCount, forward) * preferredSpeed;
+        float3 desiredCohesion = SafeNormalize((cohesion * invNeighborCount) - creature.position, forward) * preferredSpeed;
+        float3 desiredSeparation = SafeNormalize(separation, forward) * preferredSpeed;
+
+        acceleration += SteerTowards(desiredAlignment, velocity) * _AlignmentWeight;
+        acceleration += SteerTowards(desiredCohesion, velocity) * _CohesionWeight;
+        acceleration += SteerTowards(desiredSeparation, velocity) * _SeparationWeight;
+    }
+
+    float turn = sin(_TimeValue * _TurnSpeed + creature.phase + creature.variation * 6.28318);
+    float3 wander = float3(cos(turn + creature.phase), sin(_TimeValue * _VerticalSpeed + creature.phase) * 0.35, sin(turn + creature.variation * 6.28318));
+    acceleration += SteerTowards(SafeNormalize(wander, SafeNormalize(velocity, float3(1.0, 0.0, 0.0))) * preferredSpeed, velocity) * _WanderWeight;
+    acceleration += BoundsSteer(creature.position, velocity) * _BoundsWeight;
+
+    velocity += acceleration * _DeltaTime;
+    float speed = clamp(length(velocity), _MinSpeed, _MaxSpeed);
+    velocity = SafeNormalize(velocity, float3(1.0, 0.0, 0.0)) * speed;
+
+    creature.velocity = velocity;
+    creature.position += velocity * _DeltaTime;
+    creature.position.y += sin(_TimeValue * (_VerticalSpeed * 1.7) + creature.phase) * _VerticalAmplitude * _DeltaTime;
+
+    creature.position.x = WrapAxis(creature.position.x, _AreaCenter.x, _AreaSize.x * 0.5);
+    creature.position.z = WrapAxis(creature.position.z, _AreaCenter.z, _AreaSize.y * 0.5);
+    creature.position.y = clamp(creature.position.y, _AreaCenter.y + _HeightRange.x, _AreaCenter.y + _HeightRange.y);
+    creature.phase += _DeltaTime;
+
+    _CreatureWrite[index] = creature;
+}
+
+[numthreads(64, 1, 1)]
+void UpdateFish(uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= (uint)_Count)
+        return;
+
+    CreatureState creature = _CreatureRead[index];
+    float turn = sin(_TimeValue * _TurnSpeed + creature.phase * 0.7) * 0.55;
+    float2 heading = normalize(creature.velocity.xz + 0.0001);
+    heading = Rotate2D(heading, turn * _DeltaTime);
+
+    float speed = _MoveSpeed * (0.65 + creature.variation * 0.55);
+    creature.velocity.xz = heading;
+    creature.position.xz += heading * speed * _DeltaTime;
+
+    float depth = lerp(_HeightRange.x, _HeightRange.y, saturate(creature.variation));
+    float swim = sin(_TimeValue * _VerticalSpeed + creature.phase);
+    creature.position.y = OceanSurfaceY(creature.position.xz) - abs(depth + swim * _VerticalAmplitude);
+
+    creature.position.x = WrapAxis(creature.position.x, _AreaCenter.x, _AreaSize.x * 0.5);
+    creature.position.z = WrapAxis(creature.position.z, _AreaCenter.z, _AreaSize.y * 0.5);
+    creature.phase += _DeltaTime * 1.4;
+
+    _CreatureWrite[index] = creature;
+}
