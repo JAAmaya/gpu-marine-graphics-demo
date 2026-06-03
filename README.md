@@ -14,8 +14,22 @@ The demo also includes compute-shader movement: seagulls use boids-style rules o
 - Runtime wireframe visualization for inspecting tessellation density.
 - Procedural seagulls and fish generated from point primitives through geometry shaders.
 - Per-instance animation variation for wings and tails.
-- Optional compute-shader movement with double buffering.
+- Compute-shader movement with double buffering.
 - Free camera controller for exploring the scene.
+
+## Screenshots
+
+### General View
+
+![General marine scene](Documentation/Images/VistaGeneral.jpg)
+
+### Details
+
+![Adaptive tessellation detail](Documentation/Images/DynamicTesselationDetail.jpg)
+
+![Seagulls generated with geometry shaders](Documentation/Images/SeagullsDetail.jpg)
+
+![Fish generated with geometry shaders](Documentation/Images/FishDetail.jpg)
 
 ## Tech Stack
 
